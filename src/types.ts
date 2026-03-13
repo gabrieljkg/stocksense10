@@ -7,6 +7,7 @@ export interface Product {
   current_stock: number;
   min_stock: number;
   price: number;
+  unit: 'un' | 'kg';
   expiry_date: string;
   created_at: string;
 }

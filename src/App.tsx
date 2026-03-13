@@ -28,7 +28,8 @@ import {
   Printer,
   LogOut,
   ClipboardList,
-  Save
+  Save,
+  Scale
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -75,6 +76,9 @@ export default function App() {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [auditCounts, setAuditCounts] = useState<Record<number, number>>({});
+  const [isWeightModalOpen, setIsWeightModalOpen] = useState(false);
+  const [selectedProductForWeight, setSelectedProductForWeight] = useState<Product | null>(null);
+  const [weightInput, setWeightInput] = useState('');
   const [currentRegister, setCurrentRegister] = useState<CashRegister | null>(null);
   const [cashRegisters, setCashRegisters] = useState<CashRegister[]>([]);
   const [isRegisterModalOpen, setIsRegisterModalOpen] = useState(false);
@@ -90,6 +94,7 @@ export default function App() {
     current_stock: 0,
     min_stock: 5,
     price: 0,
+    unit: 'un' as 'un' | 'kg',
     expiry_date: new Date().toISOString().split('T')[0]
   });
 
@@ -245,6 +250,7 @@ export default function App() {
         current_stock: Number(newProduct.current_stock),
         min_stock: Number(newProduct.min_stock),
         price: Number(newProduct.price),
+        unit: newProduct.unit,
         expiry_date: newProduct.expiry_date
       };
 
@@ -279,6 +285,7 @@ export default function App() {
         current_stock: 0,
         min_stock: 5,
         price: 0,
+        unit: 'un' as 'un' | 'kg',
         expiry_date: new Date().toISOString().split('T')[0]
       });
       await fetchData();
@@ -308,6 +315,7 @@ export default function App() {
       current_stock: product.current_stock,
       min_stock: product.min_stock,
       price: product.price,
+      unit: product.unit || 'un',
       expiry_date: product.expiry_date
     });
     setIsModalOpen(true);
@@ -459,6 +467,13 @@ export default function App() {
       return;
     }
 
+    if (product.unit === 'kg') {
+      setSelectedProductForWeight(product);
+      setWeightInput('');
+      setIsWeightModalOpen(true);
+      return;
+    }
+
     setCart(prev => {
       const existing = prev.find(item => item.product.id === product.id);
       if (existing) {
@@ -475,6 +490,38 @@ export default function App() {
       }
       return [...prev, { product, quantity: 1 }];
     });
+  };
+
+  const handleWeightSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProductForWeight) return;
+
+    const weight = parseFloat(weightInput.replace(',', '.'));
+    if (isNaN(weight) || weight <= 0) {
+      setError("Peso inválido!");
+      return;
+    }
+
+    if (weight > selectedProductForWeight.current_stock) {
+      setError("Peso superior ao estoque disponível!");
+      return;
+    }
+
+    setCart(prev => {
+      const existing = prev.find(item => item.product.id === selectedProductForWeight.id);
+      if (existing) {
+        return prev.map(item => 
+          item.product.id === selectedProductForWeight.id 
+            ? { ...item, quantity: item.quantity + weight } 
+            : item
+        );
+      }
+      return [...prev, { product: selectedProductForWeight, quantity: weight }];
+    });
+
+    setIsWeightModalOpen(false);
+    setSelectedProductForWeight(null);
+    setWeightInput('');
   };
 
   const removeFromCart = (productId: number) => {
@@ -1177,11 +1224,11 @@ export default function App() {
                             <td className="px-6 py-4 font-mono text-xs text-slate-500">{p.sku}</td>
                             <td className="px-6 py-4 font-bold">{p.name}</td>
                             <td className="px-6 py-4 text-slate-600">{p.category}</td>
-                            <td className="px-6 py-4 font-medium">R$ {p.price.toFixed(2)}</td>
+                            <td className="px-6 py-4 font-medium">R$ {p.price.toFixed(2)} / {p.unit || 'un'}</td>
                             <td className="px-6 py-4">
                               <div className="flex items-center gap-2">
                                 <span className={`w-2 h-2 rounded-full ${p.current_stock <= p.min_stock ? 'bg-rose-500' : 'bg-emerald-500'}`}></span>
-                                {p.current_stock} un.
+                                {p.unit === 'kg' ? p.current_stock.toFixed(3) : p.current_stock} {p.unit || 'un'}
                               </div>
                             </td>
                             <td className="px-6 py-4 text-slate-600">{new Date(p.expiry_date).toLocaleDateString('pt-BR')}</td>
@@ -1283,7 +1330,7 @@ export default function App() {
                           <p className="text-xs text-slate-400 font-mono mt-1">{p.sku}</p>
                         </div>
                         <div className="mt-4 flex items-center justify-between">
-                          <span className="text-xl font-black text-slate-900">R$ {p.price.toFixed(2)}</span>
+                          <span className="text-xl font-black text-slate-900">R$ {p.price.toFixed(2)} <span className="text-xs font-bold text-slate-400">/ {p.unit || 'un'}</span></span>
                           <div className="w-10 h-10 bg-sky-50 rounded-xl flex items-center justify-center text-sky-600 group-hover:bg-sky-600 group-hover:text-white transition-all">
                             <Plus size={20} />
                           </div>
@@ -1326,19 +1373,24 @@ export default function App() {
                       <div key={item.product.id} className="flex items-center gap-4 group">
                         <div className="flex-1">
                           <h5 className="font-bold text-sm leading-tight">{item.product.name}</h5>
-                          <p className="text-xs text-slate-400 mt-1">R$ {item.product.price.toFixed(2)} / un</p>
+                          <p className="text-xs text-slate-400 mt-1">R$ {item.product.price.toFixed(2)} / {item.product.unit || 'un'}</p>
                         </div>
                         <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-lg">
                           <button 
                             onClick={() => updateCartQuantity(item.product.id, -1)}
-                            className="w-6 h-6 flex items-center justify-center hover:bg-white rounded transition-colors text-slate-600"
+                            disabled={item.product.unit === 'kg'}
+                            className={`w-6 h-6 flex items-center justify-center hover:bg-white rounded transition-colors text-slate-600 ${item.product.unit === 'kg' ? 'opacity-30 cursor-not-allowed' : ''}`}
                           >
                             -
                           </button>
-                          <span className="w-6 text-center text-xs font-bold">{item.quantity}</span>
+                          <span className="min-w-[40px] text-center text-xs font-bold">
+                            {item.product.unit === 'kg' ? item.quantity.toFixed(3) : item.quantity}
+                            {item.product.unit === 'kg' ? ' kg' : ''}
+                          </span>
                           <button 
                             onClick={() => updateCartQuantity(item.product.id, 1)}
-                            className="w-6 h-6 flex items-center justify-center hover:bg-white rounded transition-colors text-slate-600"
+                            disabled={item.product.unit === 'kg'}
+                            className={`w-6 h-6 flex items-center justify-center hover:bg-white rounded transition-colors text-slate-600 ${item.product.unit === 'kg' ? 'opacity-30 cursor-not-allowed' : ''}`}
                           >
                             +
                           </button>
@@ -1654,7 +1706,10 @@ export default function App() {
                               {new Date(sale.sale_date).toLocaleString('pt-BR')}
                             </td>
                             <td className="px-6 py-4 font-bold">{sale.product_name}</td>
-                            <td className="px-6 py-4 text-slate-600">{sale.quantity} un.</td>
+                            <td className="px-6 py-4 text-slate-600">
+                              {Number.isInteger(sale.quantity) ? sale.quantity : sale.quantity.toFixed(3)} 
+                              {Number.isInteger(sale.quantity) ? ' un.' : ' kg'}
+                            </td>
                             <td className="px-6 py-4 font-black">R$ {sale.total_price.toFixed(2)}</td>
                             <td className="px-6 py-4">
                               <span className="px-3 py-1 bg-emerald-100 text-emerald-700 text-[10px] font-black uppercase rounded-full">Concluída</span>
@@ -1973,13 +2028,16 @@ export default function App() {
                                 <div className="text-xs text-slate-400">{p.category}</div>
                               </td>
                               <td className="px-6 py-4 font-mono text-xs text-slate-500">{p.sku}</td>
-                              <td className="px-6 py-4 font-medium text-slate-600">{p.current_stock} un.</td>
+                              <td className="px-6 py-4 font-medium text-slate-600">
+                                {p.unit === 'kg' ? p.current_stock.toFixed(3) : p.current_stock} {p.unit || 'un'}
+                              </td>
                               <td className="px-6 py-4">
                                 <input 
                                   type="number"
+                                  step={p.unit === 'kg' ? "0.001" : "1"}
                                   value={counted}
                                   onChange={(e) => {
-                                    const val = parseInt(e.target.value);
+                                    const val = p.unit === 'kg' ? parseFloat(e.target.value) : parseInt(e.target.value);
                                     if (!isNaN(val)) {
                                       setAuditCounts(prev => ({ ...prev, [p.id]: val }));
                                     }
@@ -1990,7 +2048,7 @@ export default function App() {
                               <td className="px-6 py-4">
                                 {diff !== 0 ? (
                                   <span className={`font-bold ${diff > 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                                    {diff > 0 ? '+' : ''}{diff}
+                                    {diff > 0 ? '+' : ''}{p.unit === 'kg' ? diff.toFixed(3) : diff}
                                   </span>
                                 ) : (
                                   <span className="text-slate-300">-</span>
@@ -2061,7 +2119,15 @@ export default function App() {
                       required
                       type="text" 
                       value={newProduct.category}
-                      onChange={e => setNewProduct({...newProduct, category: e.target.value})}
+                      onChange={e => {
+                        const category = e.target.value;
+                        const isFruit = category.toLowerCase().includes('fruta');
+                        setNewProduct({
+                          ...newProduct, 
+                          category, 
+                          unit: isFruit ? 'kg' : newProduct.unit
+                        });
+                      }}
                       className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none transition-all"
                       placeholder="Ex: Grãos"
                     />
@@ -2092,8 +2158,9 @@ export default function App() {
                     <input 
                       required
                       type="number" 
+                      step={newProduct.unit === 'kg' ? "0.001" : "1"}
                       value={newProduct.current_stock}
-                      onChange={e => setNewProduct({...newProduct, current_stock: parseInt(e.target.value) || 0})}
+                      onChange={e => setNewProduct({...newProduct, current_stock: parseFloat(e.target.value) || 0})}
                       className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none transition-all"
                     />
                   </div>
@@ -2102,13 +2169,14 @@ export default function App() {
                     <input 
                       required
                       type="number" 
+                      step={newProduct.unit === 'kg' ? "0.001" : "1"}
                       value={newProduct.min_stock}
-                      onChange={e => setNewProduct({...newProduct, min_stock: parseInt(e.target.value) || 0})}
+                      onChange={e => setNewProduct({...newProduct, min_stock: parseFloat(e.target.value) || 0})}
                       className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none transition-all"
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-bold text-slate-700 mb-2">Preço (R$)</label>
+                    <label className="block text-sm font-bold text-slate-700 mb-2">Preço de Venda (R$)</label>
                     <input 
                       required
                       type="number" 
@@ -2117,6 +2185,17 @@ export default function App() {
                       onChange={e => setNewProduct({...newProduct, price: parseFloat(e.target.value) || 0})}
                       className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none transition-all"
                     />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-bold text-slate-700 mb-2">Unidade de Medida</label>
+                    <select 
+                      value={newProduct.unit}
+                      onChange={e => setNewProduct({...newProduct, unit: e.target.value as 'un' | 'kg'})}
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 outline-none transition-all"
+                    >
+                      <option value="un">Unidade (un)</option>
+                      <option value="kg">Quilograma (kg)</option>
+                    </select>
                   </div>
                   <div>
                     <label className="block text-sm font-bold text-slate-700 mb-2">Data de Vencimento</label>
@@ -2302,6 +2381,85 @@ export default function App() {
 
       {/* Payment Modal */}
       <AnimatePresence>
+        {/* Weight Input Modal */}
+        <AnimatePresence>
+          {isWeightModalOpen && selectedProductForWeight && (
+            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+              <motion.div 
+                initial={{ opacity: 0, scale: 0.95, y: 20 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden"
+              >
+                <div className="p-6 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 bg-sky-600 rounded-xl flex items-center justify-center text-white">
+                      <Scale size={20} />
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-xl">Pesar Produto</h3>
+                      <p className="text-xs text-slate-400 uppercase font-bold tracking-wider">{selectedProductForWeight.name}</p>
+                    </div>
+                  </div>
+                  <button 
+                    onClick={() => setIsWeightModalOpen(false)}
+                    className="p-2 hover:bg-slate-200 rounded-full transition-colors"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+
+                <form onSubmit={handleWeightSubmit} className="p-8 space-y-6">
+                  <div className="text-center">
+                    <p className="text-sm text-slate-500 mb-2">Informe o peso em quilogramas (kg)</p>
+                    <div className="relative">
+                      <input 
+                        autoFocus
+                        required
+                        type="text"
+                        inputMode="decimal"
+                        value={weightInput}
+                        onChange={e => setWeightInput(e.target.value)}
+                        placeholder="0,000"
+                        className="w-full text-center text-5xl font-black py-6 bg-slate-50 border-2 border-slate-200 rounded-2xl focus:border-sky-500 focus:ring-4 focus:ring-sky-500/10 outline-none transition-all"
+                      />
+                      <span className="absolute right-6 top-1/2 -translate-y-1/2 text-2xl font-bold text-slate-400">kg</span>
+                    </div>
+                    <div className="mt-4 p-4 bg-sky-50 rounded-xl flex justify-between items-center">
+                      <span className="text-sky-700 font-medium">Preço por kg:</span>
+                      <span className="text-sky-900 font-bold text-lg">R$ {selectedProductForWeight.price.toFixed(2)}</span>
+                    </div>
+                    {weightInput && !isNaN(parseFloat(weightInput.replace(',', '.'))) && (
+                      <div className="mt-2 p-4 bg-emerald-50 rounded-xl flex justify-between items-center">
+                        <span className="text-emerald-700 font-medium">Subtotal:</span>
+                        <span className="text-emerald-900 font-bold text-xl">
+                          R$ {(selectedProductForWeight.price * parseFloat(weightInput.replace(',', '.'))).toFixed(2)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex gap-4">
+                    <button 
+                      type="button"
+                      onClick={() => setIsWeightModalOpen(false)}
+                      className="flex-1 py-4 bg-slate-100 text-slate-600 rounded-2xl font-bold hover:bg-slate-200 transition-all"
+                    >
+                      Cancelar
+                    </button>
+                    <button 
+                      type="submit"
+                      className="flex-[2] py-4 bg-sky-600 text-white rounded-2xl font-bold hover:bg-sky-700 transition-all shadow-lg shadow-sky-200"
+                    >
+                      Confirmar Peso
+                    </button>
+                  </div>
+                </form>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+
         {isPaymentModalOpen && (
           <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
             <motion.div 
